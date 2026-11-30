@@ -3,6 +3,7 @@
 
 import time
 import json
+import shlex
 
 from copy import deepcopy
 
@@ -103,7 +104,11 @@ def range_values(start, end):
     for entry in database[:]:
         key = entry[0]
 
-        if find_entry(key) is not None and start <= key <= end:
+        if find_entry(key) is None:
+            continue
+
+        # Empty end means no upper boundary.
+        if key >= start and (end == "" or key <= end):
             keys.append(key)
 
     keys.sort()
@@ -178,6 +183,15 @@ def push_list(key, value, left=False):
         entry[1].append(value)
 
     return len(entry[1])
+
+def lpop_value(key):
+    """Remove and return the first item in a list."""
+    entry = find_list(key)
+
+    if entry is None or not entry[1]:
+        return None
+
+    return entry[1].pop(0)
 
 def lrange_values(key, start, stop):
     """Retrieve an inclusive range of list elements."""
@@ -266,6 +280,9 @@ def replay_command(command):
     elif action == "RPUSH" and len(parts) == 3:
         push_list(parts[1], parts[2], left=False)
 
+    elif action == "LPOP" and len(parts) == 2:
+        lpop_value(parts[1])
+
     elif action == "INCR" and len(parts) == 2:
         change_counter(parts[1], 1)
 
@@ -321,7 +338,11 @@ def main():
         except EOFError:
             break
 
-        parts = command.strip().split()
+        try:
+            parts = shlex.split(command.strip())
+        except ValueError:
+            print("ERROR")
+            continue
 
         if not parts:
             continue
@@ -384,7 +405,7 @@ def main():
         # GET: Retreive one value
         elif action == "GET" and len(parts) == 2:
             result = get_value(parts[1])
-            print(result if result is not None else "NULL")
+            print(result if result is not None else "")
 
         # DEL: Delete a key
         elif action == "DEL" and len(parts) == 2:
@@ -415,13 +436,10 @@ def main():
 
         # MGET: Retrieve multiple values
         elif action == "MGET" and len(parts) >= 2:
-            values = []
 
             for key in parts[1:]:
                 result = get_value(key)
-                values.append(result if result is not None else "NULL")
-
-            print(" ".join(values))
+                print(result if result is not None else "nil")
 
         # EXPIRE: Set an expiration time for a key
         elif action == "EXPIRE" and len(parts) == 3:
@@ -452,7 +470,11 @@ def main():
         # RANGE: Retrieve keyts within a alphabetical range
         elif action == "RANGE" and len(parts) == 3:
             keys = range_values(parts[1], parts[2])
-            print(" ".join(keys))
+
+            for key in keys:
+                print(key)
+
+            print("END")
 
         # HSET: Create or update a hash field
         elif action == "HSET" and len(parts) == 4:
@@ -464,7 +486,7 @@ def main():
         # HGET: Retrieve one hash field
         elif action == "HGET" and len(parts) == 3:
             result = hget_value(parts[1], parts[2])
-            print(result if result is not None else "NULL")
+            print(result if result is not None else "nil")
 
         # HGETALL: Retrieve every field in a hash
         elif action == "HGETALL" and len(parts) == 2:
@@ -500,7 +522,20 @@ def main():
                 continue
 
             values = lrange_values(parts[1], start, stop)
-            print(" ".join(values))
+            
+            for value in values:
+                print(value)
+
+        # LPOP: Remove and return the first list item
+        elif action == "LPOP" and len(parts) == 2:
+            result = lpop_value(parts[1])
+
+            if result is None:
+                print("nil")
+
+            else:
+                record_write("LPOP " + parts[1])
+                print(result)
 
         # INCR: Increase a numeric value by one
         elif action == "INCR" and len(parts) == 2:
